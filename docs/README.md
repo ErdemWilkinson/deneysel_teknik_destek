@@ -1,172 +1,133 @@
-# Belediye Teknik Destek Terminali — ESP32-P4-Pico
+# Belediye Teknik Destek Terminali (ESP32-P4-Pico)
 
-Sahada kullanılan USB teşhis/onarım terminali. Teknisyen Pico'yu PC'ye
-takar → Pico "hazırım" sinyali gönderir → PC'de önceden kurulu dinleyici
-bunu görüp bildirim gösterir → teknisyen **tek onayla** (Enter/tık)
-terminali açar → internet varsa DeepSeek **ajan modu** (tool calling)
-kendi kararıyla teşhis araçlarını çağırıp akıllı bir onarım önerir,
-yoksa yerel kural tabanlı teşhis devreye girer.
+Belediye bilgi işlemi için sahada kullanılan bir teşhis ve onarım terminali. Teknisyen Pico'yu
+sorunlu PC'ye takar, PC'de önceden kurulu dinleyici bunu görüp bildirim gösterir, teknisyen
+Enter'a basınca onarım terminali açılır. İnternet varsa DeepSeek modeli, izin verilen araç
+listesinden teşhis araçlarını çağırarak bir onarım önerir; internet yoksa yerel kural tabanlı
+teşhis çalışır. Sistemi değiştiren her adım teknisyenin onayını bekler.
 
-## Önemli: Donanım kısıtlaması ve mimari kararı
+## Donanım kısıtı ve mimari
 
-Waveshare ESP32-P4-Pico'da **tek USB-C soketi**, kartın üzerindeki ayrı
-bir **CH343 USB-UART çipine** bağlıdır — bu port sadece seri haberleşme
-(flashleme, Serial Monitor) taşır. ESP32-P4'ün **native USB OTG**
-donanımı (USB Mass Storage/"USB bellek gibi görünme" için gereken tek
-yol) karttan **ayrı, lehim gerektiren 4 pinlik bir header** üzerinden
-çıkar. Bu yüzden:
+Waveshare ESP32-P4-Pico'daki tek USB-C soketi kart üzerindeki CH343 USB-UART çipine bağlıdır;
+bu port yalnızca seri haberleşme taşır (yükleme, seri monitör). ESP32-P4'ün kendi USB OTG
+hattı, lehim gerektiren ayrı bir 4 pinlik başlığa çıkar. Bu yüzden:
 
-- ❌ Pico'yu **USB bellek (MSC)** olarak kullanamıyoruz (lehimsiz).
-- ❌ Pico'yu **HID klavye** olarak kullanıp otomatik komut çalıştırmak
-  **kasıtlı olarak tercih edilmedi** — bu, kullanıcı onayı olmadan
-  otomatik kod çalıştıran klasik BadUSB mekanizmasının ta kendisidir;
-  amaç ne olursa olsun bu projede bilinçli olarak kullanılmıyor.
-- ✅ Bunun yerine Pico, mevcut çalışan Serial/USB-C bağlantısı üzerinden
-  bir **"akıllı tetikleyici"** rolü görür: PC'de önceden kurulu bir
-  dinleyici programı Pico'nun sinyalini görünce bildirim gösterir,
-  teknisyen **kendi onayıyla** (tek tuş/tık) terminali açar. Hiçbir
-  otomatik/onaysız komut çalıştırma yoktur.
-
-### DeepSeek ajan modu nasıl çalışır
-
-`pc_terminal.py` içindeki `ARAC_KAYDI` sözlüğü, DeepSeek'in çağırabileceği
-araçların **beyaz listesidir**. Model asla keyfi bir komut üretip
-çalıştıramaz — sadece bu listedeki isimlerden birini "çağırmak istiyorum"
-der, programın kendisi o aracı yorumlayıp çalıştırır:
-
-- **Salt okunur araçlar** (`disk_durumu`, `event_log_oku`, `servis_durumu`,
-  `baslangic_programlari`, `ag_durumu`) — sistemi değiştirmez, onay
-  istenmeden otomatik çalışır.
-- **Salt okunur araçlar** ayrıca `kaynak_kullanimi` (anlık CPU/RAM ve en
-  çok kaynak tüketen süreçler) içerir.
-- **Onarım araçları** (`sfc_tarama`, `dism_onarim`, `dns_temizle`,
-  `ip_yenile`, `disk_temizligi`, `yazici_kuyrugu_temizle`, `disk_kontrolu`,
-  `windows_update_sifirla`, `geri_yukleme_noktasi`, `defender_tarama`) —
-  sistemi değiştirir, model bunlardan birini çağırmak istediğinde ekranda
-  **"Çalıştırılsın mı? [E/h]"** diye sorulur, onaylanmadan çalışmaz. AI,
-  riskli bir onarıma başlamadan önce `geri_yukleme_noktasi` aracını
-  önce çağırmaya teşvik edilir (sistem talimatında tanımlı).
-
-### Diğer özellikler
-
-- **Sık sorun kısayolları**: `sik` komutu, en yaygın 9 şikayeti numaralı
-  listeden seçmeyi sağlar — teknisyen her seferinde yazmak zorunda kalmaz.
-- **Demirbaş/PC kayıt defteri**: her oturum sonunda, girilen demirbaş/PC
-  adıyla birlikte `demirbas_kayit_defteri.csv` dosyasına bir satır eklenir
-  (USB üzerinde birikir — envanter/rapor amaçlı).
-- **Oturum sonu özet raporu**: her oturumda görüşülen sorunlar, verilen
-  cevaplar ve çalıştırılan araçların dökümü `raporlar/rapor_*.txt` olarak
-  **USB'nin kendisine** yazılır; teknisyen USB'yi çıkardığında geçmiş de
-  yanında gider.
-
-DeepSeek'e gönderilen her metinden (kullanıcı sorunu + araç çıktıları)
-`gizlilik_filtrele()` fonksiyonu bilgisayar adını, kullanıcı adını,
-`C:\Users\<ad>\...` yollarını ve e-posta benzeri dizgileri maskeler.
-
-## Bu BadUSB değildir
-
-- Cihaz **HID (klavye/fare) değildir** — hiçbir tuşa otomatik basmaz,
-  hiçbir komutu kendi başına çalıştırmaz.
-- Cihaz sade bir **USB Mass Storage (flash disk)** olarak görünür —
-  tıpkı normal bir USB bellek gibi. Teknisyen programı **kendi elleriyle
-  çift tıklayarak** başlatır.
-- `.exe` içindeki hiçbir onarım komutu (`sfc`, `DISM`, `ipconfig` vb.)
-  kullanıcı onayı olmadan çalışmaz; "Hızlı onarım" menüsünde her
-  komuttan önce `[E/h]` onayı istenir.
-- DeepSeek'e yalnızca kullanıcının yazdığı sorun metni ve kişisel
-  olmayan bir sistem özeti (işletim sistemi sürümü, disk doluluğu,
-  son sistem hataları) gönderilir.
-- Tüm işlemler yerel log dosyasına yazılır.
-
-## Mimari
+- Pico lehim yapılmadan USB bellek (MSC) olarak kullanılamıyor.
+- Pico'yu HID klavye yapıp komutları kendiliğinden yazdırmak bilerek seçilmedi. Bu, onaysız
+  kod çalıştıran BadUSB yönteminin aynısı olurdu.
+- Pico, çalışan seri bağlantı üzerinden yalnızca "hazırım" sinyali gönderir. Terminali açan
+  ve her onarımı onaylayan teknisyendir.
 
 ```
-[ESP32-P4-Pico]  --USB-C (Serial)-->  [PC: DINLEYICI.exe arka planda calisir]
-  her 1sn "HAZIR"                              │
+[ESP32-P4-Pico]  --USB-C (seri)-->  [PC: DINLEYICI.exe arka planda calisir]
+  her 1 sn "HAZIR"                             │
   sinyali yollar                     Pico'yu gorunce bildirim gosterir
                                                 │
-                                   teknisyen ONAYLAR (Enter/tik)
+                                   teknisyen onaylar (Enter / tik)
                                                 ▼
                                       [ONARIM_BASLAT.exe acilir]
                                                 │
-                           internet var mi? ────┼── evet → DeepSeek API (ajan)
+                           internet var mi? ────┼── evet → DeepSeek API (arac cagirma)
                                                 └── hayir → yerel kural
                                                              tabanli teshis
 ```
 
+## DeepSeek araç çağırma
+
+`pc_terminal.py` içindeki `ARAC_KAYDI` sözlüğü modelin çağırabileceği araçların beyaz
+listesidir. Model komut yazıp çalıştıramaz; yalnızca bu listedeki bir aracın adını ister,
+aracı program çalıştırır.
+
+- **Salt okunur araçlar** (`disk_durumu`, `event_log_oku`, `servis_durumu`,
+  `baslangic_programlari`, `ag_durumu`, `kaynak_kullanimi`) sistemi değiştirmez ve onay
+  sormadan çalışır. `kaynak_kullanimi` anlık CPU/RAM kullanımını ve en çok kaynak tüketen
+  süreçleri gösterir.
+- **Onarım araçları** (`sfc_tarama`, `dism_onarim`, `dns_temizle`, `ip_yenile`,
+  `disk_temizligi`, `yazici_kuyrugu_temizle`, `disk_kontrolu`, `windows_update_sifirla`,
+  `geri_yukleme_noktasi`, `defender_tarama`) sistemi değiştirir. Model birini çağırmak
+  istediğinde ekranda "Çalıştırılsın mı? [E/h]" sorulur; onay yoksa çalışmaz. Sistem talimatı,
+  riskli bir onarımdan önce `geri_yukleme_noktasi` çağrılmasını ister.
+
+DeepSeek'e giden her metinden (sorun açıklaması ve araç çıktıları) `gizlilik_filtrele()`
+bilgisayar adını, kullanıcı adını, `C:\Users\<ad>\...` yollarını ve e-postaya benzeyen
+dizgileri maskeler. Gönderilen sistem özeti işletim sistemi sürümü, disk doluluğu ve son
+sistem hatalarıyla sınırlıdır.
+
+## Diğer özellikler
+
+- **Sık sorunlar:** `sik` komutu en yaygın 9 şikâyeti numaralı listeden seçtirir.
+- **Demirbaş kaydı:** her oturum sonunda girilen demirbaş/PC adıyla
+  `demirbas_kayit_defteri.csv` dosyasına bir satır eklenir.
+- **Oturum raporu:** görüşülen sorunlar, verilen cevaplar ve çalışan araçlar
+  `raporlar/rapor_*.txt` dosyasına yazılır. Tüm araç çağrıları ve onaylar ayrıca
+  `loglar/` altına kaydedilir.
+
+Rapor, kayıt defteri ve loglar `ONARIM_BASLAT.exe`'nin bulunduğu klasöre yazılır (kodda adı
+hâlâ `USB_DIZIN`; ilk tasarımda program USB bellekten çalışacaktı). Aşağıdaki kurulumda bu
+klasör PC'deki `C:\TeknikDestek\` olur.
+
 ## Klasör yapısı
 
 ```
-firmware/firmware_trigger/  ESP32-P4'e yüklenecek - Serial üzerinden "hazırım" sinyali yollar
-firmware/firmware_msc/      (Kullanılmıyor) MSC denemesi - bu kartta donanımsal olarak çalışmıyor, referans için duruyor
-pc-listener/                 PC'ye önceden kurulacak dinleyici (DINLEYICI.exe)
-pc-terminal/                 Asıl onarım terminali (ONARIM_BASLAT.exe)
-pc-bridge/                   (Önceki) seri-port köprü prototipi — artık kullanılmıyor
+firmware/firmware_trigger/  ESP32-P4'e yüklenen firmware: seri porttan "hazırım" sinyali yollar
+firmware/firmware_msc/      kullanılmıyor: bu kartta donanım yüzünden çalışmayan MSC denemesi
+pc-listener/                PC'ye önceden kurulan dinleyici (DINLEYICI.exe)
+pc-terminal/                onarım terminali (ONARIM_BASLAT.exe)
+pc-bridge/                  kullanılmıyor: eski seri port köprüsü prototipi
+usb-paket/OKU_BENI.txt      teknisyen için kısa kullanım notu
 ```
 
-## Kurulum — Üç Aşama
+## Kurulum
 
-### Aşama 1: ESP32-P4'e tetikleyici firmware'i yükle (bir kerelik, senin yapacağın)
+### 1. Tetikleyici firmware'i yükle (bir kez)
 
-1. Arduino IDE kur, **Kart Yöneticisi**'nden `esp32` (Espressif) paketini
-   kur — ESP32-P4 destekli güncel sürüm (3.x) gerekir.
-2. **Araçlar → Kart** → `ESP32P4 Dev Module`.
-3. **Araçlar → Flash Size** → kartın gerçek kapasitesi olan **32MB** seç.
+1. Arduino IDE'de Kart Yöneticisi'nden `esp32` (Espressif) paketini kur. ESP32-P4 desteği
+   için 3.x sürümü gerekir.
+2. **Araçlar → Kart:** `ESP32P4 Dev Module`.
+3. **Araçlar → Flash Size:** 32MB.
 4. `firmware/firmware_trigger/firmware_trigger.ino` dosyasını yükle.
-5. Seri Monitör'de (115200 baud) her saniye `TEKNIKDESTEK_HAZIR` satırını
-   görmelisin.
+5. Seri monitörde (115200 baud) her saniye `TEKNIKDESTEK_HAZIR` satırı görünmeli.
 
-### Aşama 2: Onarım terminalini derle
+### 2. Onarım terminalini derle
 
 ```powershell
 cd pc-terminal
-# Önce DEEPSEEK_API_KEY'i pc_terminal.py içine gir (ya da ortam değişkeni kullan)
+# DEEPSEEK_API_KEY'i pc_terminal.py içine yaz ya da ortam değişkeni olarak ver
 powershell -ExecutionPolicy Bypass -File .\derle.ps1
 ```
 
-Bu, `pc-terminal\dist\ONARIM_BASLAT.exe` dosyasını üretir.
+Çıktı: `pc-terminal\dist\ONARIM_BASLAT.exe`.
 
-### Aşama 3: PC dinleyicisini derle ve belediye PC'lerine dağıt (PC başına bir kerelik)
+### 3. Dinleyiciyi derle ve PC'lere kur (PC başına bir kez)
 
 ```powershell
 cd pc-listener
 powershell -ExecutionPolicy Bypass -File .\derle.ps1
 ```
 
-Bu, `pc-listener\dist\DINLEYICI.exe` dosyasını üretir. Her belediye
-PC'sinde:
+Çıktı: `pc-listener\dist\DINLEYICI.exe`. Her PC'de:
 
-1. Bir klasör oluştur (örn. `C:\TeknikDestek\`).
-2. `DINLEYICI.exe` ve `ONARIM_BASLAT.exe` dosyalarını bu klasöre kopyala.
-3. `DINLEYICI.exe`'nin bir kısayolunu **Windows Başlangıç klasörüne**
-   ekle: `Win+R` → `shell:startup` → kısayolu buraya yapıştır. Böylece
-   PC her açıldığında dinleyici otomatik arka planda başlar.
+1. `C:\TeknikDestek\` gibi bir klasör aç.
+2. `DINLEYICI.exe` ve `ONARIM_BASLAT.exe` dosyalarını oraya kopyala.
+3. `DINLEYICI.exe`'nin kısayolunu başlangıç klasörüne koy (`Win+R` → `shell:startup`), böylece
+   dinleyici her açılışta arka planda başlar.
 
-> Bu dağıtımı tüm belediye PC'lerine toplu yapmak için IT biriminin
-> mevcut yazılım dağıtım aracını (GPO, SCCM vb.) kullanman önerilir.
+Çok sayıda PC için bilgi işlemin kullandığı dağıtım aracı (GPO, SCCM vb.) daha pratik olur.
 
-## Teknisyenin yapacağı (saha kullanımı)
+## Sahada kullanım
 
-1. USB-C kabloyu sorunlu PC'ye tak (PC'de dinleyici zaten çalışıyor
-   olmalı — Aşama 3'te kurulmuş olması gerekir).
-2. Birkaç saniye içinde ekranda/konsol penceresinde bir bildirim belirir:
-   *"Teknik Destek Terminali Hazır — Enter'a bas"*.
-3. Enter'a bas (ya da 20 saniye içinde onaylamazsan tekrar denemek için
-   Pico'yu çıkarıp takman yeterli).
-4. `ONARIM_BASLAT.exe` açılır. İstenirse demirbaş/PC adını yaz (boş da
-   bırakılabilir).
-5. Sorunu kısaca yaz (örn: `bilgisayar cok yavas acilirken takiliyor`) ya
-   da `sik` yazıp hazır 9 şikayetten birini numarayla seç.
-6. İnternet varsa DeepSeek ajanının kendi seçtiği teşhis adımlarını ve
-   önerisini, yoksa yerel teşhis listesini oku. Sistemi değiştiren her
-   adımda ayrıca onay istenir.
-7. `hizli` yazarak önceden tanımlı onarım komutlarından birini seçip
-   onaylayarak doğrudan çalıştırabilirsin.
-8. `cikis` ile programı kapat — oturumun özeti otomatik olarak
-   `raporlar/` klasörüne ve `demirbas_kayit_defteri.csv`'ye yazılır.
-   Ardından USB'yi çıkar.
+1. USB-C kabloyu sorunlu PC'ye tak. Dinleyici 3. adımda kurulmuş olmalı.
+2. Birkaç saniye içinde "Teknik Destek Terminali Hazır — Enter'a bas" bildirimi çıkar.
+3. Enter'a bas. 20 saniye içinde onaylamazsan Pico'yu çıkarıp yeniden tak.
+4. `ONARIM_BASLAT.exe` açılır. İstersen demirbaş/PC adını yaz, boş da geçebilirsin.
+5. Sorunu kısaca yaz (`bilgisayar cok yavas acilirken takiliyor` gibi) ya da `sik` yazıp
+   listeden seç.
+6. İnternet varsa modelin çağırdığı teşhis adımlarını ve önerisini, yoksa yerel teşhis
+   listesini oku. Sistemi değiştiren her adımda ayrıca onay sorulur.
+7. `hizli` ile hazır onarım komutlarından birini seçip onaylayarak doğrudan çalıştırabilirsin.
+8. `cikis` ile kapat. Oturum özeti `raporlar/` klasörüne ve kayıt defterine yazılır.
 
-## DeepSeek API anahtarını ayarlama
+## DeepSeek API anahtarı
 
 `pc-terminal/pc_terminal.py` içinde:
 
@@ -174,23 +135,14 @@ PC'sinde:
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "BURAYA_DEEPSEEK_API_ANAHTARINI_YAZ")
 ```
 
-Anahtarı doğrudan buraya yazabilir ya da derlemeden önce
-`$env:DEEPSEEK_API_KEY = "sk-..."` ile ortam değişkeni verebilirsin.
-**Anahtarı genel bir repoya push etme** — USB'nin içinde sabit kodlu
-gideceği için cihaz kaybolursa anahtarı iptal edip yenisini çıkarman
-gerekir (DeepSeek panelinden).
+Anahtarı buraya yazabilir ya da derlemeden önce `$env:DEEPSEEK_API_KEY = "sk-..."` ile
+verebilirsin. Anahtar exe'nin içine gömülür: genel bir repoya gönderme, exe'nin olduğu bir
+makine kaybolursa anahtarı DeepSeek panelinden iptal edip yenisini çıkar.
 
-## Yerel teşhis motoru nasıl genişletilir
+## Genişletme
 
-`pc_terminal.py` içindeki `ANAHTAR_KELIME_KURALLARI` listesine yeni bir
-`(anahtar_kelimeler, oneriler)` çifti eklemen yeterli — internet
-olmadığında bu kurallar devreye girer.
-
-## Yeni bir araç (DeepSeek ajan + hızlı menü) ekleme
-
-`pc_terminal.py` içindeki `ARAC_KAYDI` sözlüğüne yeni bir giriş eklemen
-yeterli: bir Python fonksiyonu yaz (`arac_...` adıyla), sonra
-`ARAC_KAYDI`'na `aciklama`, `params`, `destructive` ve `fn` alanlarıyla
-kaydet. Hem DeepSeek ajan modu hem de `hizli` menüsü bu tek kayıttan
-otomatik beslenir — iki ayrı yerde tanım tutmana gerek yok.
-`destructive: True` verirsen otomatik olarak onay istenir.
+- **Yerel teşhis kuralı:** `pc_terminal.py` içindeki `ANAHTAR_KELIME_KURALLARI` listesine bir
+  `(anahtar_kelimeler, oneriler)` çifti ekle. İnternet yokken bu kurallar kullanılır.
+- **Yeni araç:** `arac_...` adlı bir Python fonksiyonu yaz ve `ARAC_KAYDI`'na `aciklama`,
+  `params`, `destructive` ve `fn` alanlarıyla kaydet. Hem model hem `hizli` menüsü bu tek
+  kayıttan beslenir. `destructive: True` verilen araç her seferinde onay ister.
