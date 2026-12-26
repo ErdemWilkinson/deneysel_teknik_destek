@@ -70,8 +70,12 @@ def onay_bekle_ve_ac(port_adi: str, sure_sn: int = 20):
     t.join(timeout=sure_sn)
 
     if onay_kutusu["cevap"] is not None:
-        print(f"[{port_adi}] Onaylandi, terminal aciliyor...")
-        onarim_terminalini_ac()
+        yanit = onay_kutusu["cevap"].strip().lower()
+        if yanit in ("e", "evet", "y", "yes"):
+            print(f"[{port_adi}] Onaylandi, terminal aciliyor...")
+            onarim_terminalini_ac()
+        else:
+            print(f"[{port_adi}] Onaylanmadi ('{yanit}'), terminal acilmadi.")
     else:
         print(f"[{port_adi}] Sure doldu, acilmadi. Tekrar denemek icin Pico'yu "
               f"cikarip takabilir ya da 'ac' yazip Enter'a basabilirsin.")

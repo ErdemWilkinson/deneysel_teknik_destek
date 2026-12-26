@@ -49,13 +49,13 @@ aracı program çalıştırır.
   riskli bir onarımdan önce `geri_yukleme_noktasi` çağrılmasını ister.
 
 DeepSeek'e giden her metinden (sorun açıklaması ve araç çıktıları) `gizlilik_filtrele()`
-bilgisayar adını, kullanıcı adını, `C:\Users\<ad>\...` yollarını ve e-postaya benzeyen
-dizgileri maskeler. Gönderilen sistem özeti işletim sistemi sürümü, disk doluluğu ve son
-sistem hatalarıyla sınırlıdır.
+bilgisayar adını, kullanıcı adını, `C:\Users\<ad>\...` yollarını, e-postaya benzeyen
+dizgileri, IPv4 ve MAC adreslerini maskeler. Gönderilen sistem özeti işletim sistemi sürümü,
+disk doluluğu ve son sistem hatalarıyla sınırlıdır.
 
 ## Diğer özellikler
 
-- **Sık sorunlar:** `sik` komutu en yaygın 9 şikâyeti numaralı listeden seçtirir.
+- **Sık sorunlar:** `liste` komutu en yaygın 9 şikâyeti numaralı listeden seçtirir.
 - **Demirbaş kaydı:** her oturum sonunda girilen demirbaş/PC adıyla
   `demirbas_kayit_defteri.csv` dosyasına bir satır eklenir.
 - **Oturum raporu:** görüşülen sorunlar, verilen cevaplar ve çalışan araçlar
@@ -117,10 +117,10 @@ powershell -ExecutionPolicy Bypass -File .\derle.ps1
 ## Sahada kullanım
 
 1. USB-C kabloyu sorunlu PC'ye tak. Dinleyici 3. adımda kurulmuş olmalı.
-2. Birkaç saniye içinde "Teknik Destek Terminali Hazır — Enter'a bas" bildirimi çıkar.
-3. Enter'a bas. 20 saniye içinde onaylamazsan Pico'yu çıkarıp yeniden tak.
+2. Birkaç saniye içinde "Teknik Destek Terminali Hazır — e/evet ile onayla" bildirimi çıkar.
+3. `e` veya `evet` yazarak onayla. 20 saniye içinde onaylamazsan Pico'yu çıkarıp yeniden tak.
 4. `ONARIM_BASLAT.exe` açılır. İstersen demirbaş/PC adını yaz, boş da geçebilirsin.
-5. Sorunu kısaca yaz (`bilgisayar cok yavas acilirken takiliyor` gibi) ya da `sik` yazıp
+5. Sorunu kısaca yaz (`bilgisayar cok yavas acilirken takiliyor` gibi) ya da `liste` yazıp
    listeden seç.
 6. İnternet varsa modelin çağırdığı teşhis adımlarını ve önerisini, yoksa yerel teşhis
    listesini oku. Sistemi değiştiren her adımda ayrıca onay sorulur.

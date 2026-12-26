@@ -143,15 +143,13 @@ def baslik():
 # ------------------------------------------------------------------
 
 def internet_var_mi(timeout=3) -> bool:
-    try:
-        socket.create_connection(("api.deepseek.com", 443), timeout=timeout)
-        return True
-    except OSError:
+    for host, port in (("api.deepseek.com", 443), ("8.8.8.8", 53)):
         try:
-            socket.create_connection(("8.8.8.8", 53), timeout=timeout)
-            return True
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
         except OSError:
-            return False
+            continue
+    return False
 
 
 # ------------------------------------------------------------------
@@ -173,6 +171,9 @@ def gizlilik_filtrele(metin: str) -> str:
     # C:\Users\<adi>\... kaliplarini genel olarak maskele
     temiz = re.sub(r"C:\\Users\\[^\\\s]+", r"C:\\Users\\[KULLANICI]", temiz, flags=re.IGNORECASE)
     temiz = re.sub(r"[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+\.[A-Za-z]{2,}", "[EPOSTA]", temiz)
+    # IPv4 ve MAC adreslerini maskele
+    temiz = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP]", temiz)
+    temiz = re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "[MAC]", temiz)
     return temiz
 
 
@@ -185,10 +186,18 @@ def gizlilik_filtrele(metin: str) -> str:
 # destructive=False -> sistemi degistirmez, onay istemeden otomatik calisir
 # destructive=True  -> sistemi degistirir, HER ZAMAN onay istenir
 
-def _calistir(komut, timeout=180):
+_SERVIS_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_SURUCU_RE = re.compile(r"^[A-Za-z]:$")
+_ACIKLAMA_RE = re.compile(r"^[A-Za-z0-9 _.,()-]{1,80}$")
+
+
+def _calistir(komut, timeout=180, env=None):
     try:
+        run_env = os.environ.copy()
+        if env:
+            run_env.update(env)
         sonuc = subprocess.run(komut, capture_output=True, text=True,
-                                timeout=timeout, shell=isinstance(komut, str))
+                                timeout=timeout, shell=isinstance(komut, str), env=run_env)
         cikti = (sonuc.stdout or "") + ("\n" + sonuc.stderr if sonuc.stderr else "")
         return cikti.strip()[-4000:] or "(cikti yok)"
     except subprocess.TimeoutExpired:
@@ -198,7 +207,12 @@ def _calistir(komut, timeout=180):
 
 
 def arac_disk_durumu(params):
-    return _calistir(["wmic", "logicaldisk", "get", "size,freespace,caption"])
+    return _calistir([
+        "powershell", "-NoProfile", "-Command",
+        "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | "
+        "Select-Object DeviceID,@{n='BoyutGB';e={[math]::Round($_.Size/1GB,1)}},"
+        "@{n='BosGB';e={[math]::Round($_.FreeSpace/1GB,1)}} | Format-Table -AutoSize | Out-String"
+    ])
 
 
 def arac_event_log(params):
@@ -213,10 +227,15 @@ def arac_event_log(params):
 
 
 def arac_servis_durumu(params):
-    servis_adi = (params or {}).get("servis_adi", "")
+    servis_adi = str((params or {}).get("servis_adi", "")).strip()
     if servis_adi:
-        return _calistir(["powershell", "-NoProfile", "-Command",
-                           f"Get-Service -Name '{servis_adi}' | Format-List | Out-String"])
+        if not _SERVIS_RE.fullmatch(servis_adi):
+            return "HATA: Gecersiz servis adi."
+        return _calistir(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-Service -Name $env:TD_SVC -ErrorAction SilentlyContinue | Format-List | Out-String"],
+            env={"TD_SVC": servis_adi},
+        )
     return _calistir(["powershell", "-NoProfile", "-Command",
                        "Get-Service | Where-Object {$_.Status -eq 'Stopped' -and $_.StartType -eq 'Automatic'} | "
                        "Select-Object Name,DisplayName,Status | Format-Table -AutoSize | Out-String"])
@@ -264,7 +283,9 @@ def arac_yazici_kuyrugu_temizle(params):
 
 
 def arac_chkdsk(params):
-    surucu = (params or {}).get("surucu", "C:")
+    surucu = str((params or {}).get("surucu", "C:")).strip()
+    if not _SURUCU_RE.fullmatch(surucu):
+        return "HATA: Gecersiz surucu harfi (orn. C:)."
     # /f ve /r kullanicinin onayiyla ve sadece /scan (read-only, yeniden
     # baslatma gerektirmeyen) modunda calisir; tam onarim icin kullanici
     # ayrica yeniden baslatmayi kendi yapar.
@@ -283,13 +304,15 @@ def arac_windows_update_sifirla(params):
 
 
 def arac_geri_yukleme_noktasi(params):
-    aciklama = (params or {}).get("aciklama", "Teknik Destek Terminali Onarim Oncesi")
+    aciklama = str((params or {}).get("aciklama", "Teknik Destek Terminali Onarim Oncesi")).strip()
+    if not _ACIKLAMA_RE.fullmatch(aciklama):
+        aciklama = "Teknik Destek Terminali Onarim Oncesi"
     return _calistir([
         "powershell", "-NoProfile", "-Command",
         "Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue; "
-        f"Checkpoint-Computer -Description '{aciklama}' -RestorePointType 'MODIFY_SETTINGS'; "
+        "Checkpoint-Computer -Description $env:TD_DESC -RestorePointType 'MODIFY_SETTINGS'; "
         "Write-Output 'Geri yukleme noktasi olusturuldu (veya zaten yakin zamanda olusturulmus).'"
-    ], timeout=120)
+    ], timeout=120, env={"TD_DESC": aciklama})
 
 
 def arac_kaynak_kullanimi(params):
